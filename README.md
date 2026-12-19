@@ -1,4 +1,6 @@
-# Google Calendar LINE Notifier
+# calping
+
+> **cal**endar + **ping** — カレンダーが変わったら、LINE で知らせる。
 
 Google カレンダーの予定追加・変更・削除を検知し、LINE に Flex Message で通知する Google Apps Script です。
 
