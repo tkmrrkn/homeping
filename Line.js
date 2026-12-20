@@ -3,6 +3,7 @@
 // 送り先の登録と、Messaging API の呼び出し
 // ============================================================
 
+const MAX_ATTEMPTS = 3;
 const LINE_USER_IDS_KEY = 'LINE_USER_IDS';
 
 function doPost(e) {
@@ -64,7 +65,7 @@ function sendLineMessage(message) {
  * @return {Object} 応答
  * @throws {Error} LINEが断ったときは、status に応答の番号が入る
  */
-function callLine(method, path, body) {
+function callLine(method, path, body, retryKey) {
   const options = {
     method,
     headers: { Authorization: `Bearer ${CONFIG.lineChannelAccessToken}` },
@@ -74,6 +75,9 @@ function callLine(method, path, body) {
     options.contentType = 'application/json';
     options.payload = JSON.stringify(body);
   }
+  if (retryKey) {
+    options.headers['X-Line-Retry-Key'] = retryKey;
+  }
   const response = UrlFetchApp.fetch(`https://api.line.me/v2/bot/message${path}`, options);
   const status = response.getResponseCode();
   if (status !== 200) {
@@ -82,4 +86,17 @@ function callLine(method, path, body) {
     throw error;
   }
   return JSON.parse(response.getContentText());
+}
+
+/** 一時的な不具合なら、間を空けてやり直す。断られたとき（400番台）は、やり直しても変わらないのですぐ終える */
+function withRetry(action) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return action();
+    } catch (error) {
+      const refused = error.status >= 400 && error.status < 500;
+      if (refused || attempt >= MAX_ATTEMPTS) throw error;
+      Utilities.sleep(attempt * 5000);
+    }
+  }
 }
