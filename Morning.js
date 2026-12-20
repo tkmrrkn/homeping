@@ -13,9 +13,10 @@ const MORNING_CONFIG = {
  * 毎朝知らせる項目。この順に並ぶ。増やすときは、次の形の関数を作ってここに加える。
  *   (today: 'YYYY-MM-DD') => { category, title, lines: string[], link?: { label, uri } }
  * category は、Card.js の CARD_CATEGORIES から選ぶ。今日知らせることがなければ null を返す。
+ * 1回の読み込みで複数の項目が決まるときは、配列にして返してもよい。
  */
 function morningItems() {
-  return [todaysDealsItem];
+  return [todaysEventsItem, shoppingItems];
 }
 
 /**
@@ -128,8 +129,7 @@ function collectMorningSections(today) {
   const errors = [];
   morningItems().forEach(item => {
     try {
-      const section = item(today);
-      if (section) sections.push(section);
+      sections.push(...[item(today)].flat().filter(Boolean));
     } catch (error) {
       errors.push(error.message);
     }

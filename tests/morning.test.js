@@ -1,5 +1,5 @@
 /**
- * 毎朝のお知らせと、その項目の「今日の特売」を、メモリ上の簡易GAS環境で検証する。通信はすべて模擬する。
+ * 毎朝のお知らせと、その項目（今日の予定・今日の特売・そろそろ買い時）を、メモリ上の簡易GAS環境で検証する。通信はすべて模擬する。
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,6 +10,9 @@ const MULTICAST = 'https://api.line.me/v2/bot/message/multicast';
 const BROADCAST = 'https://api.line.me/v2/bot/message/broadcast';
 const textsOf = message => JSON.stringify(message.contents.body).match(/"text":"[^"]*"/g).map(t => t.slice(8, -1));
 const item = (name, from, to = from) => ({ name, deal: from ? { from, to } : null });
+const bought = (name, avgCycle, daysAgo) => ({ name, deal: null, avgCycle, daysAgo });
+const timed = (summary, start, end) => ({ summary, start: { dateTime: `${start}:00+09:00` }, end: { dateTime: `${end}:00+09:00` } });
+const allDay = (summary, start, end) => ({ summary, start: { date: start }, end: { date: end } });
 
 /** pantryとLINEをまねたアプリ。world の中身は、テストの途中で書き換えられる */
 function createApp(change = {}) {
@@ -19,8 +22,11 @@ function createApp(change = {}) {
   const world = {
     now: new Date('2026-12-20T07:20:00+09:00'),
     items: [item('卵', '2026-12-20')],
+    cart: [],
+    events: [],
+    listed: [],
     liffId: '123-abc',
-    pantry: () => response(200, { ok: true, data: { masterItems: world.items, liffId: world.liffId } }),
+    pantry: () => response(200, { ok: true, data: { masterItems: world.items, cart: world.cart, liffId: world.liffId } }),
     line: () => response(200),
     pantryCalls: 0,
     sent: [],
@@ -39,6 +45,10 @@ function createApp(change = {}) {
     if (url.endsWith('/quota')) return world.quota || response(200, { type: 'limited', value: 200 });
     if (url.endsWith('/quota/consumption')) return response(200, { totalUsage: 40 });
     throw new Error(`想定していない通信: ${url}`);
+  }, (calendarId, params) => {
+    world.listed.push({ calendarId, ...params });
+    if (world.events instanceof Error) throw world.events;
+    return { items: world.events };
   });
   gas.morningNow = () => world.now;
   return { gas, world, properties, triggers };
@@ -162,9 +172,9 @@ const REMINDER = () => ({ category: 'shopping', title: 'そろそろ買い時', 
 
 test('項目が複数あっても、1人に1通だけにまとめて送る', () => {
   const { gas, world } = createApp();
-  const deals = gas.todaysDealsItem;
+  const shopping = gas.shoppingItems;
   const link = () => ({ ...REMINDER(), link: { label: '買い物リストを開く', uri: 'https://liff.line.me/123-abc' } });
-  gas.morningItems = () => [deals, () => null, link];
+  gas.morningItems = () => [shopping, () => null, link];
   gas.notifyMorning();
 
   assert.equal(world.sent.length, 1);
@@ -207,4 +217,87 @@ test('開発用のトークンがないか本番と同じなら、確認用の�
     assert.throws(() => gas.testMorningNotification(), /LINE_DEV_CHANNEL_ACCESS_TOKEN/);
     assert.equal(world.sent.length + world.devSent.length, 0);
   }
+});
+
+// ---- 今日の予定 ----
+
+test('今日の予定・特売・買い時を、この順で1通にまとめる', () => {
+  const { gas, world } = createApp();
+  world.events = [timed('歯医者', '2026-12-20T10:00', '2026-12-20T11:00')];
+  world.items = [item('卵', '2026-12-20'), bought('洗剤', 30, 20)];
+  gas.notifyMorning();
+
+  const [message] = world.sent[0].body.messages;
+  assert.deepEqual(textsOf(message), [
+    'カレンダー', '今日の予定', '10:00　歯医者', '買い物', '今日の特売', '卵', 'そろそろ買い時', '洗剤',
+  ]);
+  assert.equal(message.contents.footer.contents.length, 1);
+  assert.equal(world.pantryCalls, 1, '買い物リストに聞くのは1回だけ');
+});
+
+test('今日の予定は、日本の今日の分だけを、繰り返しも含めて聞く', () => {
+  const { gas, world } = createApp();
+  gas.todaysEventsItem('2026-12-31');
+  assert.deepEqual(world.listed, [{
+    calendarId: 'primary',
+    timeMin: '2026-12-31T00:00:00+09:00',
+    timeMax: '2027-01-01T00:00:00+09:00',
+    singleEvents: true,
+    orderBy: 'startTime',
+  }]);
+});
+
+test('終日の予定と、日をまたぐ予定の書き方', () => {
+  const { gas, world } = createApp();
+  world.events = [
+    allDay('旅行', '2026-12-19', '2026-12-21'),
+    allDay('昨日の行事', '2026-12-19', '2026-12-20'),
+    allDay('明日の行事', '2026-12-21', '2026-12-22'),
+    timed('夜勤', '2026-12-19T22:00', '2026-12-20T07:30'),
+    timed('出張', '2026-12-19T09:00', '2026-12-22T18:00'),
+    timed('忘年会', '2026-12-20T18:30', '2026-12-21T00:30'),
+    { start: { dateTime: '2026-12-20T20:00:00+09:00' }, end: { dateTime: '2026-12-20T21:00:00+09:00' } },
+  ];
+  assert.deepEqual([...gas.todaysEventsItem('2026-12-20').lines], [
+    '終日　旅行', '〜07:30　夜勤', '終日　出張', '18:30　忘年会', '20:00　(タイトルなし)',
+  ]);
+});
+
+test('断った招待は出さず、予定がなければ項目ごと出さない', () => {
+  const { gas, world } = createApp();
+  world.events = [{
+    ...timed('断った会', '2026-12-20T10:00', '2026-12-20T11:00'),
+    attendees: [{ self: true, responseStatus: 'declined' }],
+  }];
+  assert.equal(gas.todaysEventsItem('2026-12-20'), null);
+});
+
+test('予定を読めなくても、買い物のお知らせは届く', () => {
+  const { gas, world } = createApp();
+  world.events = new Error('カレンダーの不具合');
+  assert.throws(() => gas.notifyMorning(), /カレンダーの不具合/);
+  assert.deepEqual(textsOf(world.sent[0].body.messages[0]), ['買い物', '今日の特売', '卵']);
+});
+
+// ---- そろそろ買い時 ----
+
+test('そろそろ買い時は、買い物リストと同じ決まりで、その日になった1回だけ出す', () => {
+  // [購入の間隔, 出す日（最後に買ってから）]。間隔の3分の1前、最短2日前
+  for (const [avgCycle, dueDay] of [[30, 20], [14, 9], [7, 5], [4, 2], [2, 1], [1, 1]]) {
+    const { gas, world } = createApp();
+    const days = [];
+    for (let daysAgo = 0; daysAgo <= avgCycle + 5; daysAgo++) {
+      world.items = [bought('洗剤', avgCycle, daysAgo)];
+      if (gas.shoppingItems('2026-12-20').some(Boolean)) days.push(daysAgo);
+    }
+    assert.deepEqual(days, [dueDay], `${avgCycle}日ごと`);
+  }
+});
+
+test('1回しか買っていないものと、もう買うものに入っているものは、買い時に出さない', () => {
+  const { gas, world } = createApp();
+  world.items = [bought('ガム', null, 8), bought('洗剤', 30, 20), bought('牛乳', 7, 5)];
+  world.cart = [{ name: '洗剤' }];
+  gas.notifyMorning();
+  assert.deepEqual(textsOf(world.sent[0].body.messages[0]), ['買い物', 'そろそろ買い時', '牛乳']);
 });

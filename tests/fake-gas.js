@@ -67,6 +67,7 @@ function createGas(properties, fetch, listEvents) {
         const [day, time] = [jst.slice(0, 10), jst.slice(11, 19)];
         return {
           'yyyy-MM-dd': day,
+          'HH:mm': time.slice(0, 5),
           H: String(Number(time.slice(0, 2))),
           'yyyy/MM/dd': day.replaceAll('-', '/'),
           'yyyy/MM/dd HH:mm': `${day.replaceAll('-', '/')} ${time.slice(0, 5)}`,
