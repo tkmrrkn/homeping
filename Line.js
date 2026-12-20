@@ -11,19 +11,28 @@ function doPost(e) {
   const body = JSON.parse(e.postData.contents);
 
   body.events.forEach(event => {
-    switch (event.type) {
-      case 'follow':
-        registerUser(event.source.userId);
-        break;
-      case 'unfollow':
-        unregisterUser(event.source.userId);
-        break;
+    try {
+      handleLineEvent(event);
+    } catch (error) {
+      // 1つの失敗で、残りの処理を止めない
+      Logger.log(`LINEからの知らせの処理に失敗 [${event.type}]: ${error}`);
     }
   });
 
   return ContentService
     .createTextOutput(JSON.stringify({ status: 'ok' }))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function handleLineEvent(event) {
+  const { type, userId } = event.source;
+  if (event.type === 'follow') registerUser(userId);
+  if (event.type === 'unfollow') unregisterUser(userId);
+
+  // GASではLINEからの通信かを署名で確かめられないため、登録済みの人からの分だけに応える
+  if (type !== 'user' || !getRegisteredUserIds().includes(userId)) return;
+  if (event.type === 'message' && event.message.type === 'text') handleReminderMessage(event);
+  if (event.type === 'postback') handleReminderPostback(event);
 }
 
 function registerUser(userId) {
@@ -59,6 +68,26 @@ function sendLineMessage(message) {
       Logger.log(`LINE送信失敗 [userId=${userId}]: ${error}`);
     }
   });
+}
+
+/** 複数の人に1回だけ送る。同じキーの送信をLINEは1回しか受け付けないので、送り直しても二重に届かない */
+function sendOnce(userIds, messages, retryKey) {
+  withRetry(() => {
+    try {
+      callLine('post', '/multicast', { to: userIds, messages }, { retryKey });
+    } catch (error) {
+      if (error.status !== 409) throw error; // 409は、前の送信が届いていた印
+    }
+  });
+}
+
+/** 送られた文やボタンに返事をする。返事は、月の送信数に数えられない */
+function replyToLine(replyToken, message) {
+  callLine('post', '/reply', { replyToken, messages: [message] });
+}
+
+function textMessage(text) {
+  return { type: 'text', text };
 }
 
 /**

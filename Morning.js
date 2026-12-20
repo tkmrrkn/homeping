@@ -63,13 +63,7 @@ function notifyMorning() {
 
   const { sections, errors } = collectMorningSections(today);
   if (sections.length > 0) {
-    withRetry(() => {
-      try {
-        callLine('post', '/multicast', { to: users, messages: [buildMorningMessage(sections)] }, { retryKey });
-      } catch (error) {
-        if (error.status !== 409) throw error; // 409は、前の送信が届いていた印
-      }
-    });
+    sendOnce(users, [buildMorningMessage(sections)], retryKey);
     saveMorningState({ day: today, retryKey, sent: true });
   }
   // 送れる分を送ってから、失敗をGASの通知メールで知らせる

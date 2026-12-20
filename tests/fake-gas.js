@@ -37,6 +37,7 @@ function createGas(properties, fetch, listEvents) {
     },
     PropertiesService: {
       getScriptProperties: () => ({
+        getProperties: () => ({ ...properties }),
         getProperty: key => properties[key] ?? null,
         setProperty: (key, value) => setProperty(properties, key, value),
         setProperties: values => Object.entries(values).forEach(([key, value]) => setProperty(properties, key, value)),

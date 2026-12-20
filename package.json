@@ -2,6 +2,6 @@
   "name": "homeping",
   "private": true,
   "scripts": {
-    "test": "node --test tests/calendar.test.js tests/card.test.js tests/morning.test.js"
+    "test": "node --test tests/calendar.test.js tests/card.test.js tests/morning.test.js tests/reminder-time.test.js tests/reminder.test.js"
   }
 }
