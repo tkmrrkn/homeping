@@ -50,7 +50,7 @@ function createApp(change = {}) {
     if (world.events instanceof Error) throw world.events;
     return { items: world.events };
   });
-  gas.morningNow = () => world.now;
+  gas.currentDate = () => world.now;
   return { gas, world, properties, triggers };
 }
 

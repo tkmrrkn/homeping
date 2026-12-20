@@ -51,7 +51,7 @@ function setupMorningTrigger() {
 /** 今日知らせることがあれば送る（毎朝の自動実行） */
 function notifyMorning() {
   // 夜中に届かないよう、朝だけ送る。自動実行は少し遅れることがあるため、次の1時間まで認める
-  const hour = Number(Utilities.formatDate(morningNow(), MORNING_CONFIG.timeZone, 'H'));
+  const hour = Number(Utilities.formatDate(currentDate(), MORNING_CONFIG.timeZone, 'H'));
   if (hour < MORNING_CONFIG.hour || hour > MORNING_CONFIG.hour + 1) return;
 
   const users = getRegisteredUserIds();
@@ -82,14 +82,9 @@ function testMorningNotification() {
   sendToDevChannel([buildMorningMessage(sections)]);
 }
 
-/** 現在日時。テストで差し替えられるよう関数にしている */
-function morningNow() {
-  return new Date();
-}
-
 /** @return {string} 日本での今日（YYYY-MM-DD） */
 function morningToday() {
-  return Utilities.formatDate(morningNow(), MORNING_CONFIG.timeZone, 'yyyy-MM-dd');
+  return Utilities.formatDate(currentDate(), MORNING_CONFIG.timeZone, 'yyyy-MM-dd');
 }
 
 /**
@@ -98,9 +93,7 @@ function morningToday() {
  * @return {string|null} もう送っていれば null
  */
 function beginMorningNotification(today) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
+  return withLock(() => {
     const saved = PropertiesService.getScriptProperties().getProperty(MORNING_CONFIG.statePropertyKey);
     let state = saved ? JSON.parse(saved) : {};
     if (state.day !== today) {
@@ -108,9 +101,7 @@ function beginMorningNotification(today) {
       saveMorningState(state);
     }
     return state.sent ? null : state.retryKey;
-  } finally {
-    lock.releaseLock();
-  }
+  });
 }
 
 function saveMorningState(state) {

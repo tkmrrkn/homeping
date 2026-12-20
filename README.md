@@ -190,6 +190,7 @@ npm test
 ├── Reminder.js             # リマインドの登録・一覧・取り消し・お知らせ
 ├── ReminderTime.js         # リマインドの日時の読み取り
 ├── Card.js                 # 送るカードの見た目（どのお知らせも共通）
+├── Common.js               # 今の日時・待ち合わせ・やり直しなど、共通の道具
 ├── Line.js                 # LINE からの受け取りと、LINE への送信
 ├── assets/                 # リッチメニューの画像と、その元の HTML
 ├── tests/                  # テストと、テスト用の簡易 GAS 環境

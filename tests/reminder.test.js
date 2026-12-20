@@ -21,7 +21,7 @@ function createApp() {
     if (url.endsWith('/multicast')) { world.sent.push(request); return world.line(world.sent.length); }
     throw new Error(`想定していない通信: ${url}`);
   });
-  gas.reminderNow = () => world.now;
+  gas.currentDate = () => new Date(world.now);
   let count = 0;
   const post = event => {
     const before = world.replies.length;

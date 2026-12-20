@@ -1,12 +1,14 @@
 // ============================================================
 // LINE
-// 送り先の登録と、Messaging API の呼び出し
+// LINEからの受け取り、送り先の登録、LINEへの送信
 // ============================================================
 
-const MAX_ATTEMPTS = 3;
 const LINE_USER_IDS_KEY = 'LINE_USER_IDS';
 const LINE_DEV_TOKEN_KEY = 'LINE_DEV_CHANNEL_ACCESS_TOKEN';
 
+// ---- 受け取り ----
+
+/** LINEから、友だち追加・文・ボタンの知らせを受け取る（Webhook） */
 function doPost(e) {
   const body = JSON.parse(e.postData.contents);
 
@@ -35,6 +37,8 @@ function handleLineEvent(event) {
   if (event.type === 'postback') handleReminderPostback(event);
 }
 
+// ---- 送り先 ----
+
 function registerUser(userId) {
   const users = getRegisteredUserIds();
   if (users.includes(userId)) return;
@@ -58,6 +62,8 @@ function getRegisteredUserIds() {
   if (!value) return [];
   return value.split(',').map(id => id.trim()).filter(Boolean);
 }
+
+// ---- 送信 ----
 
 /** 登録済みの全員に送る。1人に送れなくても、残りの人には送る */
 function sendLineMessage(message) {
@@ -130,17 +136,4 @@ function callLine(method, path, body, { retryKey, token = CONFIG.lineChannelAcce
     throw error;
   }
   return JSON.parse(response.getContentText());
-}
-
-/** 一時的な不具合なら、間を空けてやり直す。断られたとき（400番台）は、やり直しても変わらないのですぐ終える */
-function withRetry(action) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return action();
-    } catch (error) {
-      const refused = error.status >= 400 && error.status < 500;
-      if (refused || attempt >= MAX_ATTEMPTS) throw error;
-      Utilities.sleep(attempt * 5000);
-    }
-  }
 }

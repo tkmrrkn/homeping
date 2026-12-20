@@ -47,7 +47,7 @@ function handleReminderPostback({ source: { userId }, postback, replyToken }) {
       userId,
       content,
       everyone: false,
-      at: reminderNow() + REMINDER_SNOOZE_MS,
+      at: currentDate().getTime() + REMINDER_SNOOZE_MS,
       repeat: null,
     }));
   }
@@ -55,7 +55,7 @@ function handleReminderPostback({ source: { userId }, postback, replyToken }) {
 
 /** @return {Object} 返事 */
 function registerReminderText(userId, text, eventId) {
-  const { error, ...parsed } = parseReminder(text, reminderNow());
+  const { error, ...parsed } = parseReminder(text, currentDate().getTime());
   if (error) return textMessage(REMINDER_ERRORS[error]);
   if (parsed.content.length > REMINDER_MAX_LENGTH) {
     return textMessage(`内容は${REMINDER_MAX_LENGTH}文字までにしてください。`);
@@ -66,7 +66,7 @@ function registerReminderText(userId, text, eventId) {
 
 /** @return {Object} 返事 */
 function registerReminder(reminder) {
-  return withReminderLock(() => {
+  return withLock(() => {
     const others = loadReminders().filter(({ id, userId }) => userId === reminder.userId && id !== reminder.id);
     if (others.length >= REMINDER_MAX_PER_USER) {
       return textMessage(`登録できるのは1人${REMINDER_MAX_PER_USER}件までです。「一覧」から、要らないものを取り消してください。`);
@@ -79,7 +79,7 @@ function registerReminder(reminder) {
 
 /** @return {Object} 返事 */
 function cancelReminder(userId, id) {
-  return withReminderLock(() => {
+  return withLock(() => {
     const reminder = loadReminders().find(saved => saved.id === id && saved.userId === userId);
     if (!reminder) return textMessage('このリマインドは、もうありません。');
     deleteReminder(id);
@@ -103,7 +103,7 @@ function sendDueReminders() {
   const errors = [];
   try {
     loadReminders()
-      .filter(({ at }) => at <= reminderNow() + REMINDER_EARLY_MS)
+      .filter(({ at }) => at <= currentDate().getTime() + REMINDER_EARLY_MS)
       .forEach(reminder => {
         let failed = false;
         try {
@@ -112,13 +112,21 @@ function sendDueReminders() {
           failed = true;
           errors.push(error.message);
         }
-        withReminderLock(() => finishReminder(reminder, failed));
+        withLock(() => finishReminder(reminder, failed));
       });
   } finally {
-    withReminderLock(scheduleNextReminder);
+    withLock(scheduleNextReminder);
   }
   // 失敗をGASの通知メールで知らせる
   if (errors.length > 0) throw new Error(errors.join(' / '));
+}
+
+/** 見た目の確認用。登録・お知らせ・一覧の見本を、開発用のチャネルの友だちにだけ送る。GASエディタから実行する。 */
+function testReminderNotification() {
+  const at = currentDate().getTime() + REMINDER_SNOOZE_MS;
+  const once = { id: 'sample-1', content: '牛乳を買う（見本）', at, repeat: null, everyone: false };
+  const weekly = { ...once, id: 'sample-2', content: 'ゴミ出し（見本）', repeat: { type: 'weekly', days: [5], minutes: 1200 } };
+  sendToDevChannel([buildReminderRegistered(once), buildReminderCard(once), buildReminderList([once, weekly])]);
 }
 
 function sendReminder(reminder) {
@@ -135,10 +143,10 @@ function finishReminder(reminder, failed) {
 
   const failures = failed ? saved.failures + 1 : 0;
   if (failed && failures < REMINDER_MAX_FAILURES) {
-    saveReminder({ ...saved, failures, at: reminderNow() + REMINDER_FAILURE_WAIT_MS });
+    saveReminder({ ...saved, failures, at: currentDate().getTime() + REMINDER_FAILURE_WAIT_MS });
     return;
   }
-  const next = saved.repeat && nextOccurrence(saved.repeat, Math.max(reminderNow(), saved.at));
+  const next = saved.repeat && nextOccurrence(saved.repeat, Math.max(currentDate().getTime(), saved.at));
   if (next) saveReminder({ ...saved, failures: 0, at: next, retryKey: Utilities.getUuid() });
   else deleteReminder(saved.id);
 }
@@ -159,7 +167,7 @@ function scheduleNextReminder() {
   if (next) {
     ScriptApp.newTrigger('sendRemindersOnTime')
       .timeBased()
-      .at(new Date(Math.max(next.at, reminderNow() + 1000)))
+      .at(new Date(Math.max(next.at, currentDate().getTime() + 1000)))
       .create();
   }
 }
@@ -180,21 +188,6 @@ function saveReminder(reminder) {
 
 function deleteReminder(id) {
   PropertiesService.getScriptProperties().deleteProperty(REMINDER_KEY_PREFIX + id);
-}
-
-function withReminderLock(action) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try {
-    return action();
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-/** 今の時刻。テストで差し替えられるよう関数にしている */
-function reminderNow() {
-  return Date.now();
 }
 
 // ---- 文面 ----
@@ -242,12 +235,4 @@ function buildReminderList(reminders) {
 
 function cancelButton(id) {
   return { label: '取り消す', data: JSON.stringify({ action: 'cancel', id }) };
-}
-
-/** 見た目の確認用。登録・お知らせ・一覧の見本を、開発用のチャネルの友だちにだけ送る。GASエディタから実行する。 */
-function testReminderNotification() {
-  const at = reminderNow() + REMINDER_SNOOZE_MS;
-  const once = { id: 'sample-1', content: '牛乳を買う（見本）', at, repeat: null, everyone: false };
-  const weekly = { ...once, id: 'sample-2', content: 'ゴミ出し（見本）', repeat: { type: 'weekly', days: [5], minutes: 1200 } };
-  sendToDevChannel([buildReminderRegistered(once), buildReminderCard(once), buildReminderList([once, weekly])]);
 }
