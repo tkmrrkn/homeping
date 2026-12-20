@@ -1,0 +1,7 @@
+{
+  "name": "homeping",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/calendar.test.js"
+  }
+}

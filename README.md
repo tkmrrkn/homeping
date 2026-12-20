@@ -116,7 +116,7 @@ LINE で Bot を友だち追加すると、自動でユーザー ID が登録さ
 | `CALENDAR_ID` | 手動設定 | 監視対象カレンダー ID |
 | `LINE_CHANNEL_ACCESS_TOKEN` | 手動設定 | LINE チャンネルアクセストークン |
 | `CALENDAR_SYNC_TOKEN` | 自動管理 | 差分取得用 Sync Token |
-| `CALENDAR_EVENT_CACHE` | 自動管理 | 予定の新規/変更判定用キャッシュ |
+| `CALENDAR_EVENT_IDS_0`〜 | 自動管理 | 把握している予定の ID。追加か変更かの判定に使う。1つの値は 9KB までなので、分けて保存する |
 | `LINE_USER_IDS` | 自動管理 | 通知対象ユーザー ID（カンマ区切り） |
 
 ## 主要な関数

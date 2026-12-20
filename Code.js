@@ -17,7 +17,6 @@ const CONFIG = (() => {
     calendarId: requireProperty('CALENDAR_ID'),
     lineChannelAccessToken: requireProperty('LINE_CHANNEL_ACCESS_TOKEN'),
     syncTokenPropertyKey: 'CALENDAR_SYNC_TOKEN',
-    eventCachePropertyKey: 'CALENDAR_EVENT_CACHE',
   };
 })();
 
@@ -28,14 +27,14 @@ const CONFIG = (() => {
 
 function initializeCalendarSync() {
   const scriptProperties = PropertiesService.getScriptProperties();
-  const eventCache = {};
+  const eventIds = new Set();
   let params = { showDeleted: true, maxResults: 2500 };
 
   do {
     const response = Calendar.Events.list(CONFIG.calendarId, params);
 
     (response.items || []).forEach(event => {
-      eventCache[event.id] = { updated: event.updated };
+      eventIds.add(event.id);
     });
 
     if (response.nextSyncToken) {
@@ -47,7 +46,7 @@ function initializeCalendarSync() {
       : null;
   } while (params);
 
-  saveEventCache(eventCache);
+  saveEventIds(eventIds);
   Logger.log('Calendar synchronization initialized.');
 }
 
@@ -64,7 +63,7 @@ function checkCalendarUpdates() {
     throw new Error('initializeCalendarSync() を実行してください。');
   }
 
-  const eventCache = loadEventCache();
+  const eventIds = loadEventIds();
 
   try {
     let params = { syncToken, showDeleted: true };
@@ -74,19 +73,19 @@ function checkCalendarUpdates() {
 
       (response.items || []).forEach(event => {
         if (event.status === 'cancelled') {
-          // キャッシュに存在する（＝これまで把握していた）予定だけを削除として通知する。
+          // これまで把握していた予定だけを削除として通知する。
           // 繰り返し予定の1回分キャンセルや辞退した招待なども status:'cancelled' で
           // 流れてくるため、未把握のものを通知すると「削除していないのに削除通知」が頻発する。
-          if (eventCache[event.id]) {
+          if (eventIds.has(event.id)) {
             sendDeletedEventNotification(event);
-            delete eventCache[event.id];
+            eventIds.delete(event.id);
           }
           return;
         }
 
-        const notificationType = eventCache[event.id] ? '予定変更' : '予定追加';
+        const notificationType = eventIds.has(event.id) ? '予定変更' : '予定追加';
         sendEventNotification(event, notificationType);
-        eventCache[event.id] = { updated: event.updated };
+        eventIds.add(event.id);
       });
 
       if (response.nextSyncToken) {
@@ -98,7 +97,7 @@ function checkCalendarUpdates() {
         : null;
     } while (params);
 
-    saveEventCache(eventCache);
+    saveEventIds(eventIds);
 
   } catch (error) {
     if (String(error).includes('410')) {
@@ -299,17 +298,51 @@ function createInfoRow(label, value) {
 // Cache
 // ============================================================
 
-function loadEventCache() {
-  const cacheJson = PropertiesService
-    .getScriptProperties()
-    .getProperty(CONFIG.eventCachePropertyKey);
-  return cacheJson ? JSON.parse(cacheJson) : {};
+const EVENT_IDS_KEY_PREFIX = 'CALENDAR_EVENT_IDS_';
+// 以前の保存先。1つの値に全部を入れていたため、予定が130件ほどで上限を超えていた
+const OLD_EVENT_CACHE_KEY = 'CALENDAR_EVENT_CACHE';
+// スクリプトプロパティの1つの値は9KBまで。余裕を残して分ける
+const EVENT_IDS_MAX_LENGTH = 8000;
+
+/** @return {Set<string>} これまでに把握した予定のID */
+function loadEventIds() {
+  const properties = PropertiesService.getScriptProperties();
+  const ids = new Set();
+  for (let i = 0; ; i++) {
+    const chunk = properties.getProperty(EVENT_IDS_KEY_PREFIX + i);
+    if (chunk === null) break;
+    JSON.parse(chunk).forEach(id => ids.add(id));
+  }
+  // 以前の形の記録があれば引き継ぐ。次に保存したときに消える
+  Object.keys(JSON.parse(properties.getProperty(OLD_EVENT_CACHE_KEY) || '{}')).forEach(id => ids.add(id));
+  return ids;
 }
 
-function saveEventCache(cache) {
-  PropertiesService
-    .getScriptProperties()
-    .setProperty(CONFIG.eventCachePropertyKey, JSON.stringify(cache));
+/** 予定のIDを、1つの値の上限に収まるように分けて保存する */
+function saveEventIds(ids) {
+  const chunks = [[]];
+  let length = 0;
+  ids.forEach(id => {
+    const added = JSON.stringify(id).length + 1;
+    if (length + added > EVENT_IDS_MAX_LENGTH) {
+      chunks.push([]);
+      length = 0;
+    }
+    chunks[chunks.length - 1].push(id);
+    length += added;
+  });
+
+  const properties = PropertiesService.getScriptProperties();
+  chunks.forEach((chunk, i) => {
+    const key = EVENT_IDS_KEY_PREFIX + i;
+    const value = JSON.stringify(chunk);
+    // 変更のない毎回の確認で、書き込みの回数を使わない
+    if (properties.getProperty(key) !== value) properties.setProperty(key, value);
+  });
+  for (let i = chunks.length; properties.getProperty(EVENT_IDS_KEY_PREFIX + i) !== null; i++) {
+    properties.deleteProperty(EVENT_IDS_KEY_PREFIX + i);
+  }
+  if (properties.getProperty(OLD_EVENT_CACHE_KEY) !== null) properties.deleteProperty(OLD_EVENT_CACHE_KEY);
 }
 
 
