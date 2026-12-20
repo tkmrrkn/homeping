@@ -185,3 +185,26 @@ test('1つの項目が失敗しても残りは送り、失敗はエラーで知�
   gas.notifyMorning();
   assert.equal(world.sent.length, 1, '送れた分を、もう一度送らない');
 });
+
+test('見た目の確認は、時刻に関係なく開発用のチャネルにだけ送り、本番の記録を変えない', () => {
+  const { gas, world, properties } = createApp({ LINE_DEV_CHANNEL_ACCESS_TOKEN: 'dev-token' });
+  world.now = new Date('2026-12-20T15:00:00+09:00');
+  gas.testMorningNotification();
+  assert.equal(world.sent.length, 0);
+  assert.equal(world.devSent.length, 1);
+  assert.equal(world.devSent[0].headers.Authorization, 'Bearer dev-token');
+  assert.equal(world.devSent[0].body.messages[0].altText, '今日の特売: 卵');
+  assert.equal(properties.MORNING_NOTIFY_STATE, undefined);
+
+  world.items = [];
+  gas.testMorningNotification();
+  assert.match(world.devSent[1].body.messages[0].altText, /見本/, '知らせることがない日は見本を送る');
+});
+
+test('開発用のトークンがないか本番と同じなら、確認用の送信をしない', () => {
+  for (const token of ['', 'test-token', ' test-token ']) {
+    const { gas, world } = createApp({ LINE_DEV_CHANNEL_ACCESS_TOKEN: token });
+    assert.throws(() => gas.testMorningNotification(), /LINE_DEV_CHANNEL_ACCESS_TOKEN/);
+    assert.equal(world.sent.length + world.devSent.length, 0);
+  }
+});

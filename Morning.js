@@ -75,6 +75,18 @@ function notifyMorning() {
   if (errors.length > 0) throw new Error(errors.join(' / '));
 }
 
+/**
+ * 見た目の確認用。今日の内容（なければ見本）を、開発用のチャネルの友だちにだけ今すぐ送る。GASエディタから実行する。
+ */
+function testMorningNotification() {
+  const { sections, errors } = collectMorningSections(morningToday());
+  if (errors.length > 0) throw new Error(errors.join(' / '));
+  if (sections.length === 0) {
+    sections.push({ category: 'shopping', title: '今日の特売（見本）', lines: ['牛乳', '卵'] });
+  }
+  sendToDevChannel([buildMorningMessage(sections)]);
+}
+
 /** 現在日時。テストで差し替えられるよう関数にしている */
 function morningNow() {
   return new Date();

@@ -140,3 +140,13 @@ test('以前の形で覚えた予定を引き継ぎ、古い記録は消す', ()
   assert.equal(properties.CALENDAR_EVENT_IDS_0, '["e1","e2"]');
   assert.ok(!('CALENDAR_EVENT_CACHE' in properties));
 });
+
+test('見た目の確認は、追加・変更・削除の3つを開発用のチャネルにだけ送る', () => {
+  const { gas, world } = createApp({ LINE_DEV_CHANNEL_ACCESS_TOKEN: 'dev-token' });
+  gas.testCalendarNotification();
+  assert.equal(world.sent.length, 0);
+  assert.equal(world.devSent.length, 1);
+  assert.equal(world.devSent[0].token, 'Bearer dev-token');
+  assert.deepEqual(world.devSent[0].messages.map(m => m.altText.split(':')[0]), ['予定追加', '予定変更', '予定削除']);
+  assert.throws(() => createApp().gas.testCalendarNotification(), /LINE_DEV_CHANNEL_ACCESS_TOKEN/);
+});

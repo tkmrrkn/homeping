@@ -87,16 +87,23 @@ function checkCalendarUpdates() {
   }
 }
 
-function testNotification() {
+/** 見た目の確認用。追加・変更・削除の見本を、開発用のチャネルの友だちにだけ送る。GASエディタから実行する。 */
+function testCalendarNotification() {
   const event = {
-    summary: '定例ミーティング',
-    location: 'location',
-    description: 'description',
+    id: 'sample',
+    summary: '定例ミーティング（見本）',
+    updated: new Date().toISOString(),
+    location: '会議室',
+    description: '資料を持っていく',
     htmlLink: 'https://calendar.google.com/',
     start: { dateTime: new Date().toISOString() },
     end: { dateTime: new Date(Date.now() + 3600000).toISOString() },
   };
-  sendLineMessage(buildEventMessage(event, '予定追加'));
+  sendToDevChannel([
+    buildEventMessage(event, '予定追加'),
+    buildEventMessage(event, '予定変更'),
+    buildDeletedEventMessage(event),
+  ]);
 }
 
 // ---- 把握している予定の記録 ----

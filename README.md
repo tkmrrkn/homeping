@@ -116,6 +116,13 @@ LINE で Bot を友だち追加すると、自動でユーザー ID が登録さ
 
 > **補足**: LINE の送信数は、届いた人数で数えます。無料のプランでは月200通までで、予定の通知と合わせて数えます。超えると、どちらも届かなくなります。
 
+### 見た目を確かめるには
+
+スクリプト プロパティ `LINE_DEV_CHANNEL_ACCESS_TOKEN` に開発用のチャネルのトークンを設定し、次の関数を実行します。開発用のチャネルを友だち追加している人にだけ届きます。
+
+- `Morning.js` の `testMorningNotification`：毎朝のお知らせ。今日の内容か、なければ見本
+- `Calendar.js` の `testCalendarNotification`：予定の追加・変更・削除の見本
+
 ### 毎朝のお知らせに項目を足すには
 
 1. 項目のファイルを作り、`Deals.js` の `todaysDealsItem` と同じ形の関数を書きます。今日知らせることがなければ `null` を返します。
@@ -156,6 +163,7 @@ npm test
 | `CALENDAR_ID` | 手動設定 | 監視対象カレンダー ID |
 | `LINE_CHANNEL_ACCESS_TOKEN` | 手動設定 | LINE チャンネルアクセストークン |
 | `PANTRY_URL` | 手動設定 | 買い物リスト（pantry）のウェブアプリ URL。毎朝のお知らせを使う場合のみ |
+| `LINE_DEV_CHANNEL_ACCESS_TOKEN` | 手動設定 | 開発用のチャネルのトークン。見た目を確かめる場合のみ |
 | `MORNING_NOTIFY_STATE` | 自動管理 | 毎朝のお知らせを送った日の記録 |
 | `CALENDAR_SYNC_TOKEN` | 自動管理 | 差分取得用 Sync Token |
 | `CALENDAR_EVENT_IDS_0`〜 | 自動管理 | 把握している予定の ID。追加か変更かの判定に使う。1つの値は 9KB までなので、分けて保存する |
@@ -169,8 +177,9 @@ npm test
 | `checkCalendarUpdates()` | 差分チェックと LINE 通知（トリガーから定期実行） |
 | `setupMorningTrigger()` | 毎朝のお知らせの設定を確かめ、毎朝の実行を登録する |
 | `notifyMorning()` | 今日知らせることがあれば LINE に通知（トリガーから毎朝実行） |
+| `testMorningNotification()` | 毎朝のお知らせの見た目を、開発用のチャネルで確かめる |
 | `doPost(e)` | LINE Webhook エンドポイント（友だち追加/ブロックを処理） |
-| `testNotification()` | テスト通知の送信 |
+| `testCalendarNotification()` | 予定の通知の見た目を、開発用のチャネルで確かめる |
 
 ## トラブルシューティング
 
