@@ -7,6 +7,8 @@ const { createGas, response } = require('./fake-gas');
 
 const PANTRY = 'https://script.google.com/macros/s/test/exec';
 const MULTICAST = 'https://api.line.me/v2/bot/message/multicast';
+const BROADCAST = 'https://api.line.me/v2/bot/message/broadcast';
+const textsOf = message => JSON.stringify(message.contents.body).match(/"text":"[^"]*"/g).map(t => t.slice(8, -1));
 const item = (name, from, to = from) => ({ name, deal: from ? { from, to } : null });
 
 /** pantryとLINEをまねたアプリ。world の中身は、テストの途中で書き換えられる */
@@ -22,12 +24,17 @@ function createApp(change = {}) {
     line: () => response(200),
     pantryCalls: 0,
     sent: [],
+    devSent: [],
   };
   const { gas, triggers } = createGas(properties, (url, options) => {
     if (url === `${PANTRY}?api=state`) return world.pantry(++world.pantryCalls);
     if (url === MULTICAST) {
       world.sent.push({ ...options, body: JSON.parse(options.payload) });
       return world.line(world.sent.length);
+    }
+    if (url === BROADCAST) {
+      world.devSent.push({ ...options, body: JSON.parse(options.payload) });
+      return response(200);
     }
     if (url.endsWith('/quota')) return world.quota || response(200, { type: 'limited', value: 200 });
     if (url.endsWith('/quota/consumption')) return response(200, { totalUsage: 40 });
@@ -51,7 +58,7 @@ test('今日買えるものだけを、1通にまとめて登録済みの全員�
   assert.deepEqual(body.to, ['U1', 'U2']);
   const [message] = body.messages;
   assert.equal(message.altText, '今日の特売: 卵、牛乳');
-  assert.deepEqual(message.contents.body.contents.map(c => c.text), ['今日の特売', '卵', '牛乳']);
+  assert.deepEqual(textsOf(message), ['買い物', '今日の特売', '卵', '牛乳']);
   assert.equal(message.contents.footer.contents[0].action.uri, 'https://liff.line.me/123-abc');
 });
 
@@ -151,7 +158,7 @@ test('設定が足りないか間違っていれば、登録せずに知らせ�
   check({}, /401/, world => { world.quota = response(401, { message: 'Authentication failed' }); });
 });
 
-const REMINDER = () => ({ title: 'そろそろ買い時', lines: ['洗剤'] });
+const REMINDER = () => ({ category: 'shopping', title: 'そろそろ買い時', lines: ['洗剤'] });
 
 test('項目が複数あっても、1人に1通だけにまとめて送る', () => {
   const { gas, world } = createApp();
@@ -164,8 +171,8 @@ test('項目が複数あっても、1人に1通だけにまとめて送る', () 
   const { messages } = world.sent[0].body;
   assert.equal(messages.length, 1);
   assert.equal(messages[0].altText, '今日の特売: 卵 / そろそろ買い時: 洗剤');
-  const { body, footer } = messages[0].contents;
-  assert.deepEqual(body.contents.filter(c => c.text).map(c => c.text), ['今日の特売', '卵', 'そろそろ買い時', '洗剤']);
+  const { footer } = messages[0].contents;
+  assert.deepEqual(textsOf(messages[0]), ['買い物', '今日の特売', '卵', 'そろそろ買い時', '洗剤']);
   assert.equal(footer.contents.length, 1, '同じ行き先のボタンは1つにする');
 });
 

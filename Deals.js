@@ -7,7 +7,7 @@ const PANTRY_URL_KEY = 'PANTRY_URL';
 
 /**
  * @param {string} today YYYY-MM-DD
- * @return {{ title: string, lines: string[], link: Object|undefined }|null}
+ * @return {{ category: string, title: string, lines: string[], link: Object|undefined }|null}
  */
 function todaysDealsItem(today) {
   const { masterItems, liffId } = fetchPantryState();
@@ -17,6 +17,7 @@ function todaysDealsItem(today) {
   if (names.length === 0) return null;
 
   return {
+    category: 'shopping',
     title: '今日の特売',
     lines: names,
     link: liffId ? { label: '買い物リストを開く', uri: `https://liff.line.me/${liffId}` } : undefined,

@@ -65,7 +65,7 @@ function sendLineMessage(message) {
  * @return {Object} 応答
  * @throws {Error} LINEが断ったときは、status に応答の番号が入る
  */
-function callLine(method, path, body, retryKey) {
+function callLine(method, path, body, { retryKey } = {}) {
   const options = {
     method,
     headers: { Authorization: `Bearer ${CONFIG.lineChannelAccessToken}` },

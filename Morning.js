@@ -11,8 +11,8 @@ const MORNING_CONFIG = {
 
 /**
  * 毎朝知らせる項目。この順に並ぶ。増やすときは、次の形の関数を作ってここに加える。
- *   (today: 'YYYY-MM-DD') => { title, lines: string[], link?: { label, uri } }
- * 今日知らせることがなければ null を返す。
+ *   (today: 'YYYY-MM-DD') => { category, title, lines: string[], link?: { label, uri } }
+ * category は、Card.js の CARD_CATEGORIES から選ぶ。今日知らせることがなければ null を返す。
  */
 function morningItems() {
   return [todaysDealsItem];
@@ -64,7 +64,7 @@ function notifyMorning() {
   if (sections.length > 0) {
     withRetry(() => {
       try {
-        callLine('post', '/multicast', { to: users, messages: [buildMorningMessage(sections)] }, retryKey);
+        callLine('post', '/multicast', { to: users, messages: [buildMorningMessage(sections)] }, { retryKey });
       } catch (error) {
         if (error.status !== 409) throw error; // 409は、前の送信が届いていた印
       }
@@ -83,21 +83,6 @@ function morningNow() {
 /** @return {string} 日本での今日（YYYY-MM-DD） */
 function morningToday() {
   return Utilities.formatDate(morningNow(), MORNING_CONFIG.timeZone, 'yyyy-MM-dd');
-}
-
-/** 各項目の内容を集める。1つが失敗しても、残りの項目は集める */
-function collectMorningSections(today) {
-  const sections = [];
-  const errors = [];
-  morningItems().forEach(item => {
-    try {
-      const section = item(today);
-      if (section) sections.push(section);
-    } catch (error) {
-      errors.push(error.message);
-    }
-  });
-  return { sections, errors };
 }
 
 /**
@@ -125,36 +110,33 @@ function saveMorningState(state) {
   PropertiesService.getScriptProperties().setProperty(MORNING_CONFIG.statePropertyKey, JSON.stringify(state));
 }
 
-function summarizeSections(sections) {
-  return sections.map(({ title, lines }) => `${title}: ${lines.join('、')}`).join(' / ');
+/** 各項目の内容を集める。1つが失敗しても、残りの項目は集める */
+function collectMorningSections(today) {
+  const sections = [];
+  const errors = [];
+  morningItems().forEach(item => {
+    try {
+      const section = item(today);
+      if (section) sections.push(section);
+    } catch (error) {
+      errors.push(error.message);
+    }
+  });
+  return { sections, errors };
 }
 
-/** 項目を1つの吹き出しにまとめる */
+/** 項目を1つのカードにまとめる */
 function buildMorningMessage(sections) {
-  const bubble = {
-    type: 'bubble',
-    body: {
-      type: 'box',
-      layout: 'vertical',
-      spacing: 'md',
-      contents: sections.flatMap(({ title, lines }, i) => [
-        ...(i > 0 ? [{ type: 'separator', margin: 'lg' }] : []),
-        { type: 'text', text: title, weight: 'bold', size: 'xl', wrap: true, ...(i > 0 && { margin: 'lg' }) },
-        ...lines.map(line => ({ type: 'text', text: line, wrap: true })),
-      ]),
-    },
-  };
+  return buildCard({
+    altText: summarizeSections(sections),
+    sections,
+    // 同じ行き先のボタンは1つにする
+    links: sections
+      .map(({ link }) => link)
+      .filter((link, i, all) => link && all.findIndex(other => other?.uri === link.uri) === i),
+  });
+}
 
-  const links = sections
-    .map(({ link }) => link)
-    .filter((link, i, all) => link && all.findIndex(other => other && other.uri === link.uri) === i);
-  if (links.length > 0) {
-    bubble.footer = {
-      type: 'box',
-      layout: 'vertical',
-      spacing: 'sm',
-      contents: links.map(({ label, uri }) => ({ type: 'button', style: 'primary', action: { type: 'uri', label, uri } })),
-    };
-  }
-  return { type: 'flex', altText: summarizeSections(sections).slice(0, 1500), contents: bubble };
+function summarizeSections(sections) {
+  return sections.map(({ title, lines }) => `${title}: ${lines.join('、')}`).join(' / ');
 }

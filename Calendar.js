@@ -3,6 +3,12 @@
 // Googleカレンダーの差分を調べ、追加・変更・削除をLINEで知らせる
 // ============================================================
 
+const EVENT_IDS_KEY_PREFIX = 'CALENDAR_EVENT_IDS_';
+// 以前の保存先。1つの値に全部を入れていたため、予定が130件ほどで上限を超えていた
+const OLD_EVENT_CACHE_KEY = 'CALENDAR_EVENT_CACHE';
+// スクリプトプロパティの1つの値は9KBまで。余裕を残して分ける
+const EVENT_IDS_MAX_LENGTH = 8000;
+
 function initializeCalendarSync() {
   const scriptProperties = PropertiesService.getScriptProperties();
   const eventIds = new Set();
@@ -50,14 +56,14 @@ function checkCalendarUpdates() {
           // 繰り返し予定の1回分キャンセルや辞退した招待なども status:'cancelled' で
           // 流れてくるため、未把握のものを通知すると「削除していないのに削除通知」が頻発する。
           if (eventIds.has(event.id)) {
-            sendDeletedEventNotification(event);
+            sendLineMessage(buildDeletedEventMessage(event));
             eventIds.delete(event.id);
           }
           return;
         }
 
         const notificationType = eventIds.has(event.id) ? '予定変更' : '予定追加';
-        sendEventNotification(event, notificationType);
+        sendLineMessage(buildEventMessage(event, notificationType));
         eventIds.add(event.id);
       });
 
@@ -81,13 +87,19 @@ function checkCalendarUpdates() {
   }
 }
 
-// ---- 把握している予定の記録 ----
+function testNotification() {
+  const event = {
+    summary: '定例ミーティング',
+    location: 'location',
+    description: 'description',
+    htmlLink: 'https://calendar.google.com/',
+    start: { dateTime: new Date().toISOString() },
+    end: { dateTime: new Date(Date.now() + 3600000).toISOString() },
+  };
+  sendLineMessage(buildEventMessage(event, '予定追加'));
+}
 
-const EVENT_IDS_KEY_PREFIX = 'CALENDAR_EVENT_IDS_';
-// 以前の保存先。1つの値に全部を入れていたため、予定が130件ほどで上限を超えていた
-const OLD_EVENT_CACHE_KEY = 'CALENDAR_EVENT_CACHE';
-// スクリプトプロパティの1つの値は9KBまで。余裕を残して分ける
-const EVENT_IDS_MAX_LENGTH = 8000;
+// ---- 把握している予定の記録 ----
 
 /** @return {Set<string>} これまでに把握した予定のID */
 function loadEventIds() {
@@ -132,108 +144,30 @@ function saveEventIds(ids) {
 
 // ---- 文面 ----
 
-function sendEventNotification(event, notificationTitle) {
+function buildEventMessage(event, title) {
   const isAllDay = event.start?.date && !event.start?.dateTime;
-  const startDateTime = isAllDay
-    ? formatAllDayRange(event.start.date, event.end.date)
-    : formatEventDateTime(event.start);
-  const endDateTime = isAllDay ? null : formatEventDateTime(event.end);
+  const rows = isAllDay
+    ? [['日程', formatAllDayRange(event.start.date, event.end.date)]]
+    : [['開始', formatEventDateTime(event.start) || '-'], ['終了', formatEventDateTime(event.end) || '-']];
+  if (event.location) rows.push(['場所', event.location]);
+  if (event.description) rows.push(['説明', event.description.substring(0, 500)]);
 
-  const location = event.location || '';
-  const description = event.description || '';
-
-  const contents = [
-    ...buildCommonBodyItems(notificationTitle, event, formatTimestamp(event.updated)),
-    {
-      type: 'box',
-      layout: 'vertical',
-      margin: 'lg',
-      spacing: 'sm',
-      contents: isAllDay
-        ? [createInfoRow('日程', startDateTime)]
-        : [createInfoRow('開始', startDateTime), createInfoRow('終了', endDateTime)],
-    },
-  ];
-
-  if (location) {
-    contents.push({
-      type: 'box',
-      layout: 'vertical',
-      margin: 'lg',
-      contents: [
-        { type: 'text', text: '場所', size: 'xs', color: '#999999' },
-        { type: 'text', text: location, size: 'md', wrap: true, margin: 'xs' },
-      ],
-    });
-  }
-
-  if (description) {
-    contents.push({
-      type: 'box',
-      layout: 'vertical',
-      margin: 'lg',
-      contents: [
-        { type: 'text', text: '説明', size: 'xs', color: '#999999' },
-        { type: 'text', text: description.substring(0, 500), wrap: true, margin: 'xs', size: 'md' },
-      ],
-    });
-  }
-
-  sendLineMessage({
-    type: 'flex',
-    altText: `${notificationTitle}: ${event.summary || '(タイトルなし)'}`,
-    contents: {
-      type: 'bubble',
-      body: { type: 'box', layout: 'vertical', contents },
-      footer: {
-        type: 'box',
-        layout: 'vertical',
-        contents: [
-          {
-            type: 'button',
-            style: 'primary',
-            action: { type: 'uri', label: 'Googleカレンダーで開く', uri: event.htmlLink },
-          },
-        ],
-      },
-    },
+  return buildCard({
+    altText: `${title}: ${eventName(event)}`,
+    sections: [{ category: 'calendar', title, lines: [eventName(event)], rows }],
+    links: [{ label: '予定を開く', uri: event.htmlLink }],
   });
 }
 
-function sendDeletedEventNotification(event) {
-  sendLineMessage({
-    type: 'flex',
-    altText: `予定削除: ${event.summary || '(タイトルなし)'}`,
-    contents: {
-      type: 'bubble',
-      body: {
-        type: 'box',
-        layout: 'vertical',
-        contents: buildCommonBodyItems('予定削除', event, formatTimestamp(event.updated)),
-      },
-    },
+function buildDeletedEventMessage(event) {
+  return buildCard({
+    altText: `予定削除: ${eventName(event)}`,
+    sections: [{ category: 'calendar', title: '予定削除', lines: [eventName(event)] }],
   });
 }
 
-function buildCommonBodyItems(title, event, timestamp) {
-  return [
-    { type: 'text', text: title, weight: 'bold', size: 'xl' },
-    { type: 'separator', margin: 'md' },
-    { type: 'text', text: event.summary || '(タイトルなし)', weight: 'bold', size: 'lg', wrap: true, margin: 'lg' },
-    { type: 'text', text: timestamp, size: 'xs', color: '#999999', margin: 'md' },
-    { type: 'text', text: event.id, size: 'xs', color: '#999999', wrap: true, margin: 'xs' },
-  ];
-}
-
-function createInfoRow(label, value) {
-  return {
-    type: 'box',
-    layout: 'baseline',
-    contents: [
-      { type: 'text', text: label, color: '#999999', size: 'sm', flex: 1 },
-      { type: 'text', text: value || '-', size: 'md', flex: 5, wrap: true },
-    ],
-  };
+function eventName(event) {
+  return event.summary || '(タイトルなし)';
 }
 
 // ---- 日時の表示 ----
@@ -243,10 +177,6 @@ function formatEventDateTime(eventDate) {
   const value = eventDate.dateTime || eventDate.date;
   if (!value) return '';
   return Utilities.formatDate(new Date(value), Session.getScriptTimeZone(), 'yyyy/MM/dd HH:mm');
-}
-
-function formatTimestamp(timestamp) {
-  return Utilities.formatDate(new Date(timestamp), Session.getScriptTimeZone(), 'yyyy/MM/dd HH:mm:ss');
 }
 
 function formatAllDayRange(start, end) {
@@ -261,22 +191,4 @@ function formatAllDayRange(start, end) {
   const endStr = format(endDate);
 
   return startStr === endStr ? `${startStr}（終日）` : `${startStr} 〜 ${endStr}`;
-}
-
-// ---- 動作確認 ----
-
-function testNotification() {
-  sendEventNotification(
-    {
-      id: 'id',
-      summary: '定例ミーティング',
-      updated: new Date().toISOString(),
-      location: 'location',
-      description: 'description',
-      htmlLink: 'https://calendar.google.com/',
-      start: { dateTime: new Date().toISOString() },
-      end: { dateTime: new Date(Date.now() + 3600000).toISOString() },
-    },
-    '予定追加'
-  );
 }

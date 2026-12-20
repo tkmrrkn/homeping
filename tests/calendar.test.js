@@ -15,8 +15,12 @@ function createApp(change = {}) {
     CALENDAR_ID: 'primary', LINE_CHANNEL_ACCESS_TOKEN: 'test-token', LINE_USER_IDS: 'U1,U2',
     CALENDAR_SYNC_TOKEN: 'sync1', CALENDAR_EVENT_IDS_0: '[]', ...change,
   };
-  const world = { pages: [], asked: [], sent: [], line: () => response(200) };
+  const world = { pages: [], asked: [], sent: [], devSent: [], line: () => response(200) };
   const { gas } = createGas(properties, (url, options) => {
+    if (url === 'https://api.line.me/v2/bot/message/broadcast') {
+      world.devSent.push({ token: options.headers.Authorization, ...JSON.parse(options.payload) });
+      return response(200);
+    }
     assert.equal(url, 'https://api.line.me/v2/bot/message/push');
     assert.equal(options.method, 'post');
     assert.equal(options.contentType, 'application/json');
@@ -44,7 +48,7 @@ test('新しい予定は追加、知っている予定は変更として、登�
   check({ ...EVENT, location: '駅前', description: '保険証' });
   assert.deepEqual(world.sent.map(s => s.to), ['U1', 'U2']);
   assert.deepEqual(texts(world.sent[0]), [
-    '予定追加', '歯医者', '2026/12/20 10:00:00', 'e1', '開始', '2026/12/21 10:00', '終了', '2026/12/21 11:00',
+    'カレンダー', '予定追加', '歯医者', '開始', '2026/12/21 10:00', '終了', '2026/12/21 11:00',
     '場所', '駅前', '説明', '保険証',
   ]);
   assert.equal(world.sent[0].messages[0].contents.footer.contents[0].action.uri, EVENT.htmlLink);

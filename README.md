@@ -139,6 +139,7 @@ npm test
 ├── Calendar.js             # 予定の変更の通知
 ├── Morning.js              # 毎朝のお知らせ（項目を集めて1通で送る）
 ├── Deals.js                # 毎朝のお知らせの項目：今日の特売
+├── Card.js                 # 送るカードの見た目（どのお知らせも共通）
 ├── Line.js                 # 送り先の登録と、LINE への送信
 ├── tests/                  # テストと、テスト用の簡易 GAS 環境
 ├── package.json            # テストの実行
