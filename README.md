@@ -143,6 +143,18 @@ LINE で Bot を友だち追加すると、自動でユーザー ID が登録さ
 - 送れなかったときは 10 分おきに 3 回まで試し、だめなら GAS の通知メールで知らせます。
 - 時刻から 1 分ほど遅れて届くことがあります。
 
+### 12. リッチメニューの設定（使う場合のみ）
+
+LINE Official Account Manager の「リッチメニュー」で、横に3つ並ぶ「小」のテンプレートを選び、`assets/rich-menu.png` をアップロードします。
+
+| ボタン | タイプ | 入れるもの |
+|---|---|---|
+| A 買い物リスト | リンク | 買い物リスト（pantry）の LIFF の URL |
+| B カレンダー | リンク | `https://calendar.google.com/calendar/r?openExternalBrowser=1`（LINE の外のブラウザで開く） |
+| C リマインド | テキスト | `一覧` |
+
+画像を変えるときは、`assets/rich-menu.html` を直し、2500×843 で画像にします。
+
 ### 見た目を確かめるには
 
 スクリプト プロパティ `LINE_DEV_CHANNEL_ACCESS_TOKEN` に開発用のチャネルのトークンを設定し、次の関数を実行します。開発用のチャネルを友だち追加している人にだけ届きます。
@@ -179,6 +191,7 @@ npm test
 ├── ReminderTime.js         # リマインドの日時の読み取り
 ├── Card.js                 # 送るカードの見た目（どのお知らせも共通）
 ├── Line.js                 # LINE からの受け取りと、LINE への送信
+├── assets/                 # リッチメニューの画像と、その元の HTML
 ├── tests/                  # テストと、テスト用の簡易 GAS 環境
 ├── package.json            # テストの実行
 ├── .claspignore            # GAS に送るファイルの指定
