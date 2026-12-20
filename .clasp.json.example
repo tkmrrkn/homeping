@@ -1,6 +1,6 @@
 {
   "scriptId": "YOUR_SCRIPT_ID",
-  "rootDir": "",
+  "rootDir": ".",
   "scriptExtensions": [".js", ".gs"],
   "htmlExtensions": [".html"],
   "jsonExtensions": [".json"],

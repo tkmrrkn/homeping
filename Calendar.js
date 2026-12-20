@@ -1,28 +1,6 @@
 // ============================================================
-// Configuration
-// ============================================================
-
-const CONFIG = (() => {
-  const properties = PropertiesService.getScriptProperties();
-
-  function requireProperty(key) {
-    const value = properties.getProperty(key);
-    if (!value) {
-      throw new Error(`Script Property '${key}' が設定されていません`);
-    }
-    return value;
-  }
-
-  return {
-    calendarId: requireProperty('CALENDAR_ID'),
-    lineChannelAccessToken: requireProperty('LINE_CHANNEL_ACCESS_TOKEN'),
-    syncTokenPropertyKey: 'CALENDAR_SYNC_TOKEN',
-  };
-})();
-
-
-// ============================================================
-// Initialization
+// 予定の変更のお知らせ
+// Googleカレンダーの差分を調べ、追加・変更・削除をLINEで知らせる
 // ============================================================
 
 function initializeCalendarSync() {
@@ -49,11 +27,6 @@ function initializeCalendarSync() {
   saveEventIds(eventIds);
   Logger.log('Calendar synchronization initialized.');
 }
-
-
-// ============================================================
-// Main
-// ============================================================
 
 function checkCalendarUpdates() {
   const scriptProperties = PropertiesService.getScriptProperties();
@@ -108,60 +81,56 @@ function checkCalendarUpdates() {
   }
 }
 
+// ---- 把握している予定の記録 ----
 
-// ============================================================
-// LINE Webhook
-// ============================================================
+const EVENT_IDS_KEY_PREFIX = 'CALENDAR_EVENT_IDS_';
+// 以前の保存先。1つの値に全部を入れていたため、予定が130件ほどで上限を超えていた
+const OLD_EVENT_CACHE_KEY = 'CALENDAR_EVENT_CACHE';
+// スクリプトプロパティの1つの値は9KBまで。余裕を残して分ける
+const EVENT_IDS_MAX_LENGTH = 8000;
 
-const LINE_USER_IDS_KEY = 'LINE_USER_IDS';
+/** @return {Set<string>} これまでに把握した予定のID */
+function loadEventIds() {
+  const properties = PropertiesService.getScriptProperties();
+  const ids = new Set();
+  for (let i = 0; ; i++) {
+    const chunk = properties.getProperty(EVENT_IDS_KEY_PREFIX + i);
+    if (chunk === null) break;
+    JSON.parse(chunk).forEach(id => ids.add(id));
+  }
+  // 以前の形の記録があれば引き継ぐ。次に保存したときに消える
+  Object.keys(JSON.parse(properties.getProperty(OLD_EVENT_CACHE_KEY) || '{}')).forEach(id => ids.add(id));
+  return ids;
+}
 
-function doPost(e) {
-  const body = JSON.parse(e.postData.contents);
-
-  body.events.forEach(event => {
-    switch (event.type) {
-      case 'follow':
-        registerUser(event.source.userId);
-        break;
-      case 'unfollow':
-        unregisterUser(event.source.userId);
-        break;
+/** 予定のIDを、1つの値の上限に収まるように分けて保存する */
+function saveEventIds(ids) {
+  const chunks = [[]];
+  let length = 0;
+  ids.forEach(id => {
+    const added = JSON.stringify(id).length + 1;
+    if (length + added > EVENT_IDS_MAX_LENGTH) {
+      chunks.push([]);
+      length = 0;
     }
+    chunks[chunks.length - 1].push(id);
+    length += added;
   });
 
-  return ContentService
-    .createTextOutput(JSON.stringify({ status: 'ok' }))
-    .setMimeType(ContentService.MimeType.JSON);
+  const properties = PropertiesService.getScriptProperties();
+  chunks.forEach((chunk, i) => {
+    const key = EVENT_IDS_KEY_PREFIX + i;
+    const value = JSON.stringify(chunk);
+    // 変更のない毎回の確認で、書き込みの回数を使わない
+    if (properties.getProperty(key) !== value) properties.setProperty(key, value);
+  });
+  for (let i = chunks.length; properties.getProperty(EVENT_IDS_KEY_PREFIX + i) !== null; i++) {
+    properties.deleteProperty(EVENT_IDS_KEY_PREFIX + i);
+  }
+  if (properties.getProperty(OLD_EVENT_CACHE_KEY) !== null) properties.deleteProperty(OLD_EVENT_CACHE_KEY);
 }
 
-function registerUser(userId) {
-  const users = getRegisteredUserIds();
-  if (users.includes(userId)) return;
-  users.push(userId);
-  PropertiesService
-    .getScriptProperties()
-    .setProperty(LINE_USER_IDS_KEY, users.join(','));
-}
-
-function unregisterUser(userId) {
-  const users = getRegisteredUserIds().filter(id => id !== userId);
-  PropertiesService
-    .getScriptProperties()
-    .setProperty(LINE_USER_IDS_KEY, users.join(','));
-}
-
-function getRegisteredUserIds() {
-  const value = PropertiesService
-    .getScriptProperties()
-    .getProperty(LINE_USER_IDS_KEY);
-  if (!value) return [];
-  return value.split(',').map(id => id.trim()).filter(Boolean);
-}
-
-
-// ============================================================
-// Notification
-// ============================================================
+// ---- 文面 ----
 
 function sendEventNotification(event, notificationTitle) {
   const isAllDay = event.start?.date && !event.start?.dateTime;
@@ -231,7 +200,6 @@ function sendEventNotification(event, notificationTitle) {
   });
 }
 
-
 function sendDeletedEventNotification(event) {
   sendLineMessage({
     type: 'flex',
@@ -246,31 +214,6 @@ function sendDeletedEventNotification(event) {
     },
   });
 }
-
-
-// ============================================================
-// LINE
-// ============================================================
-
-function sendLineMessage(message) {
-  getRegisteredUserIds().forEach(userId => {
-    try {
-      UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
-        method: 'post',
-        contentType: 'application/json',
-        headers: { Authorization: `Bearer ${CONFIG.lineChannelAccessToken}` },
-        payload: JSON.stringify({ to: userId, messages: [message] }),
-      });
-    } catch (error) {
-      Logger.log(`LINE送信失敗 [userId=${userId}]: ${error}`);
-    }
-  });
-}
-
-
-// ============================================================
-// Flex Components
-// ============================================================
 
 function buildCommonBodyItems(title, event, timestamp) {
   return [
@@ -293,62 +236,7 @@ function createInfoRow(label, value) {
   };
 }
 
-
-// ============================================================
-// Cache
-// ============================================================
-
-const EVENT_IDS_KEY_PREFIX = 'CALENDAR_EVENT_IDS_';
-// 以前の保存先。1つの値に全部を入れていたため、予定が130件ほどで上限を超えていた
-const OLD_EVENT_CACHE_KEY = 'CALENDAR_EVENT_CACHE';
-// スクリプトプロパティの1つの値は9KBまで。余裕を残して分ける
-const EVENT_IDS_MAX_LENGTH = 8000;
-
-/** @return {Set<string>} これまでに把握した予定のID */
-function loadEventIds() {
-  const properties = PropertiesService.getScriptProperties();
-  const ids = new Set();
-  for (let i = 0; ; i++) {
-    const chunk = properties.getProperty(EVENT_IDS_KEY_PREFIX + i);
-    if (chunk === null) break;
-    JSON.parse(chunk).forEach(id => ids.add(id));
-  }
-  // 以前の形の記録があれば引き継ぐ。次に保存したときに消える
-  Object.keys(JSON.parse(properties.getProperty(OLD_EVENT_CACHE_KEY) || '{}')).forEach(id => ids.add(id));
-  return ids;
-}
-
-/** 予定のIDを、1つの値の上限に収まるように分けて保存する */
-function saveEventIds(ids) {
-  const chunks = [[]];
-  let length = 0;
-  ids.forEach(id => {
-    const added = JSON.stringify(id).length + 1;
-    if (length + added > EVENT_IDS_MAX_LENGTH) {
-      chunks.push([]);
-      length = 0;
-    }
-    chunks[chunks.length - 1].push(id);
-    length += added;
-  });
-
-  const properties = PropertiesService.getScriptProperties();
-  chunks.forEach((chunk, i) => {
-    const key = EVENT_IDS_KEY_PREFIX + i;
-    const value = JSON.stringify(chunk);
-    // 変更のない毎回の確認で、書き込みの回数を使わない
-    if (properties.getProperty(key) !== value) properties.setProperty(key, value);
-  });
-  for (let i = chunks.length; properties.getProperty(EVENT_IDS_KEY_PREFIX + i) !== null; i++) {
-    properties.deleteProperty(EVENT_IDS_KEY_PREFIX + i);
-  }
-  if (properties.getProperty(OLD_EVENT_CACHE_KEY) !== null) properties.deleteProperty(OLD_EVENT_CACHE_KEY);
-}
-
-
-// ============================================================
-// Date Utilities
-// ============================================================
+// ---- 日時の表示 ----
 
 function formatEventDateTime(eventDate) {
   if (!eventDate) return '';
@@ -375,10 +263,7 @@ function formatAllDayRange(start, end) {
   return startStr === endStr ? `${startStr}（終日）` : `${startStr} 〜 ${endStr}`;
 }
 
-
-// ============================================================
-// Test
-// ============================================================
+// ---- 動作確認 ----
 
 function testNotification() {
   sendEventNotification(

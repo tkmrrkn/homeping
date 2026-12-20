@@ -103,7 +103,12 @@ LINE で Bot を友だち追加すると、自動でユーザー ID が登録さ
 
 ```
 .
-├── Code.js                 # メインスクリプト
+├── Config.js               # 設定の読み込み
+├── Calendar.js             # 予定の変更の通知
+├── Line.js                 # 送り先の登録と、LINE への送信
+├── tests/                  # テストと、テスト用の簡易 GAS 環境
+├── package.json            # テストの実行
+├── .claspignore            # GAS に送るファイルの指定
 ├── appsscript.json         # GAS プロジェクト設定
 ├── .clasp.json.example     # clasp 設定テンプレート
 └── .gitignore
